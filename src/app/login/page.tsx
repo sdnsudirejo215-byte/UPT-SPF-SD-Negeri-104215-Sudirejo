@@ -17,39 +17,71 @@ interface RegisteredUser {
   nama?: string;
   username: string;
   password: string;
-  role: "GURU" | "MBG";
+  role: "ADMIN" | "GURU" | "MBG";
+  active?: boolean;
 }
+
+const ADMIN_ACCOUNT: RegisteredUser = {
+  name: "Administrator",
+  username: "admin",
+  password: "Admin@104215",
+  role: "ADMIN",
+  active: true,
+};
 
 export default function LoginPage() {
   const router = useRouter();
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+
+  const [showPassword, setShowPassword] =
+    useState(false);
+
   const [error, setError] = useState("");
 
-  function handleLogin(e: FormEvent) {
+  const [loading, setLoading] = useState(false);
+
+  function handleLogin(
+    e: FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault();
 
     setError("");
+    setLoading(true);
+
+    const cleanUsername =
+      username.trim().toLowerCase();
 
     // =========================================
-    // LOGIN ADMIN
+    // VALIDASI
+    // =========================================
+
+    if (!cleanUsername) {
+      setError("Username wajib diisi.");
+      setLoading(false);
+      return;
+    }
+
+    if (!password) {
+      setError("Password wajib diisi.");
+      setLoading(false);
+      return;
+    }
+
+    // =========================================
+    // 1. CEK AKUN ADMIN UTAMA
     // =========================================
 
     if (
-      username === "admin" &&
-      password === "admin123"
+      cleanUsername ===
+        ADMIN_ACCOUNT.username.toLowerCase() &&
+      password === ADMIN_ACCOUNT.password
     ) {
-      const adminUser = {
-        name: "Administrator",
-        username: "admin",
-        role: "ADMIN",
-      };
-
+      // Simpan Admin sebagai currentUser
       localStorage.setItem(
         "currentUser",
-        JSON.stringify(adminUser)
+        JSON.stringify(ADMIN_ACCOUNT)
       );
 
       localStorage.setItem(
@@ -57,83 +89,218 @@ export default function LoginPage() {
         "ADMIN"
       );
 
+      // =====================================
+      // PASTIKAN AKUN ADMIN ADA DI DATABASE
+      // LOCALSTORAGE
+      // =====================================
+
+      try {
+        const storedUsers =
+          localStorage.getItem(
+            "registeredUsers"
+          );
+
+        let users: RegisteredUser[] = [];
+
+        if (storedUsers) {
+          const parsed = JSON.parse(
+            storedUsers
+          );
+
+          if (Array.isArray(parsed)) {
+            users = parsed;
+          }
+        }
+
+        // Cek apakah admin sudah ada
+        const adminExists = users.some(
+          (user) =>
+            user.username
+              ?.trim()
+              .toLowerCase() === "admin"
+        );
+
+        // Kalau belum ada, otomatis tambahkan
+        if (!adminExists) {
+          users.push(ADMIN_ACCOUNT);
+
+          localStorage.setItem(
+            "registeredUsers",
+            JSON.stringify(users)
+          );
+        }
+      } catch (error) {
+        console.error(
+          "Gagal menyimpan akun Admin:",
+          error
+        );
+      }
+
+      // =====================================
+      // MASUK DASHBOARD ADMIN
+      // =====================================
+
       router.push("/admin");
 
       return;
     }
 
     // =========================================
-    // AMBIL USER TERDAFTAR
+    // 2. AMBIL AKUN GURU / MBG
+    // YANG DIBUAT ADMIN
     // =========================================
 
     let registeredUsers: RegisteredUser[] = [];
 
     try {
-      registeredUsers = JSON.parse(
-        localStorage.getItem("registeredUsers") || "[]"
+      const storedUsers =
+        localStorage.getItem(
+          "registeredUsers"
+        );
+
+      if (!storedUsers) {
+        setError(
+          "Akun tidak ditemukan. Silakan hubungi Administrator."
+        );
+
+        setLoading(false);
+        return;
+      }
+
+      const parsed =
+        JSON.parse(storedUsers);
+
+      if (!Array.isArray(parsed)) {
+        setError(
+          "Data akun tidak valid. Silakan hubungi Administrator."
+        );
+
+        setLoading(false);
+        return;
+      }
+
+      registeredUsers = parsed;
+    } catch (error) {
+      console.error(
+        "Gagal membaca akun:",
+        error
       );
-    } catch {
-      registeredUsers = [];
+
+      setError(
+        "Data akun tidak dapat dibaca. Silakan hubungi Administrator."
+      );
+
+      setLoading(false);
+      return;
     }
 
     // =========================================
-    // CARI USER BERDASARKAN
-    // USERNAME + PASSWORD
+    // 3. CARI USERNAME + PASSWORD
     // =========================================
 
-    const currentUser = registeredUsers.find(
-      (user) =>
-        user.username === username &&
-        user.password === password
+    const currentUser =
+      registeredUsers.find(
+        (user) =>
+          typeof user?.username ===
+            "string" &&
+          typeof user?.password ===
+            "string" &&
+          user.username
+            .trim()
+            .toLowerCase() ===
+            cleanUsername &&
+          user.password === password
+      );
+
+    // =========================================
+    // AKUN TIDAK DITEMUKAN
+    // =========================================
+
+    if (!currentUser) {
+      setError(
+        "Username atau password salah."
+      );
+
+      setLoading(false);
+      return;
+    }
+
+    // =========================================
+    // 4. CEK STATUS AKUN
+    // =========================================
+
+    if (
+      currentUser.active === false
+    ) {
+      setError(
+        "Akun Anda sedang dinonaktifkan. Silakan hubungi Administrator."
+      );
+
+      setLoading(false);
+      return;
+    }
+
+    // =========================================
+    // 5. VALIDASI ROLE
+    // =========================================
+
+    if (
+      currentUser.role !== "GURU" &&
+      currentUser.role !== "MBG" &&
+      currentUser.role !== "ADMIN"
+    ) {
+      setError(
+        "Role akun tidak valid."
+      );
+
+      setLoading(false);
+      return;
+    }
+
+    // =========================================
+    // 6. SIMPAN CURRENT USER
+    // =========================================
+
+    localStorage.setItem(
+      "currentUser",
+      JSON.stringify(currentUser)
+    );
+
+    localStorage.setItem(
+      "role",
+      currentUser.role
     );
 
     // =========================================
-    // LOGIN BERHASIL
+    // 7. REDIRECT
     // =========================================
 
-    if (currentUser) {
-
-      // Simpan user yang sedang login
-      localStorage.setItem(
-        "currentUser",
-        JSON.stringify(currentUser)
-      );
-
-      // Simpan role user
-      localStorage.setItem(
-        "role",
-        currentUser.role
-      );
-
-      // =====================================
-      // GURU
-      // =====================================
-
-      if (currentUser.role === "GURU") {
-        router.push("/guru");
-        return;
-      }
-
-      // =====================================
-      // MBG
-      // =====================================
-
-      if (currentUser.role === "MBG") {
-        router.push("/mbg");
-        return;
-      }
+    if (
+      currentUser.role === "ADMIN"
+    ) {
+      router.push("/admin");
+      return;
     }
 
-    // =========================================
-    // LOGIN GAGAL
-    // =========================================
+    if (
+      currentUser.role === "GURU"
+    ) {
+      router.push("/guru");
+      return;
+    }
 
-    setError("Username atau password salah.");
+    if (
+      currentUser.role === "MBG"
+    ) {
+      router.push("/mbg");
+      return;
+    }
+
+    setLoading(false);
   }
 
   return (
     <main className="min-h-screen bg-[#f8faf9] flex items-center justify-center px-4 py-10">
-
       <div className="w-full max-w-md">
 
         {/* ================================= */}
@@ -170,7 +337,7 @@ export default function LoginPage() {
         </div>
 
         {/* ================================= */}
-        {/* CARD LOGIN */}
+        {/* LOGIN CARD */}
         {/* ================================= */}
 
         <div
@@ -194,14 +361,12 @@ export default function LoginPage() {
             </h2>
 
             <p className="text-sm text-gray-500 mt-1">
-              Silakan masuk ke akun Anda
+              Silakan masuk menggunakan akun Anda
             </p>
 
           </div>
 
-          {/* ================================= */}
           {/* FORM */}
-          {/* ================================= */}
 
           <form
             onSubmit={handleLogin}
@@ -240,11 +405,15 @@ export default function LoginPage() {
                 <input
                   type="text"
                   value={username}
-                  onChange={(e) =>
-                    setUsername(e.target.value)
-                  }
+                  onChange={(e) => {
+                    setUsername(
+                      e.target.value
+                    );
+                    setError("");
+                  }}
                   placeholder="Masukkan username"
                   autoComplete="username"
+                  disabled={loading}
                   className="
                     w-full
                     pl-11
@@ -260,6 +429,7 @@ export default function LoginPage() {
                     focus:border-[#0f766e]
                     focus:ring-2
                     focus:ring-[#0f766e]/10
+                    disabled:opacity-60
                   "
                 />
 
@@ -303,11 +473,15 @@ export default function LoginPage() {
                       : "password"
                   }
                   value={password}
-                  onChange={(e) =>
-                    setPassword(e.target.value)
-                  }
+                  onChange={(e) => {
+                    setPassword(
+                      e.target.value
+                    );
+                    setError("");
+                  }}
                   placeholder="Masukkan password"
                   autoComplete="current-password"
+                  disabled={loading}
                   className="
                     w-full
                     pl-11
@@ -323,6 +497,7 @@ export default function LoginPage() {
                     focus:border-[#0f766e]
                     focus:ring-2
                     focus:ring-[#0f766e]/10
+                    disabled:opacity-60
                   "
                 />
 
@@ -333,6 +508,7 @@ export default function LoginPage() {
                       !showPassword
                     )
                   }
+                  disabled={loading}
                   className="
                     absolute
                     right-4
@@ -358,9 +534,7 @@ export default function LoginPage() {
 
             </div>
 
-            {/* ================================= */}
             {/* ERROR */}
-            {/* ================================= */}
 
             {error && (
               <div
@@ -379,12 +553,11 @@ export default function LoginPage() {
               </div>
             )}
 
-            {/* ================================= */}
-            {/* LOGIN BUTTON */}
-            {/* ================================= */}
+            {/* LOGIN */}
 
             <button
               type="submit"
+              disabled={loading}
               className="
                 w-full
                 flex
@@ -401,65 +574,51 @@ export default function LoginPage() {
                 transition
                 shadow-lg
                 shadow-[#0f766e]/20
+                disabled:opacity-60
+                disabled:cursor-not-allowed
               "
             >
 
               <LogIn size={18} />
 
-              Masuk
+              {loading
+                ? "Memeriksa akun..."
+                : "Masuk"}
 
             </button>
 
           </form>
 
-          {/* ================================= */}
-          {/* REGISTER */}
-          {/* ================================= */}
+          {/* INFO */}
 
           <div
             className="
-              text-center
               mt-6
               pt-6
               border-t
               border-gray-100
+              text-center
             "
           >
 
-            <p className="text-sm text-gray-500">
-              Belum memiliki akun?
+            <p className="text-xs text-gray-400 leading-relaxed">
+              Akun Guru dan Petugas MBG
+              hanya dapat dibuat oleh
+              Administrator melalui
+              Dashboard Admin.
             </p>
-
-            <button
-              type="button"
-              onClick={() =>
-                router.push("/register")
-              }
-              className="
-                mt-1
-                text-sm
-                font-semibold
-                text-[#0f766e]
-                hover:underline
-              "
-            >
-              Daftar sebagai Guru / MBG
-            </button>
 
           </div>
 
         </div>
 
-        {/* ================================= */}
         {/* FOOTER */}
-        {/* ================================= */}
 
         <p className="text-center text-xs text-gray-400 mt-6">
           © 2026 SEHAT SEKOLAH
         </p>
 
       </div>
-
     </main>
   );
 }

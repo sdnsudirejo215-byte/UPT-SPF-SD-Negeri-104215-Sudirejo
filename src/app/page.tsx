@@ -677,7 +677,7 @@ export default function HomePage() {
           >
             <a
               className="active"
-              href="#beranda"
+              href="/."
               onClick={closeMobile}
             >
               <span>⌂</span>
@@ -778,7 +778,7 @@ export default function HomePage() {
 
             <a
               className="public-pill-button"
-              href="/admin"
+              href="/login"
             >
               <Users size={16} />
               Portal Siswa / Orang Tua
@@ -786,7 +786,7 @@ export default function HomePage() {
 
             <a
               className="public-login"
-              href="/admin"
+              href="/login"
             >
               <LockKeyhole size={15} />
               Login

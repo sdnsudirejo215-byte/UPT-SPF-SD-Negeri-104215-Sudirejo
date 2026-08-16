@@ -5,1681 +5,2122 @@ import {
   useEffect,
   useMemo,
   useState,
+  type ElementType,
 } from "react";
 
 import {
   Activity,
-  AlertCircle,
-  BarChart3,
-  BookOpen,
+  AlertTriangle,
+  ArrowRight,
+  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
-  FileBarChart,
   FileText,
   GraduationCap,
-  LayoutDashboard,
-  Menu,
+  HeartPulse,
   RefreshCw,
   ShieldCheck,
-  Soup,
-  Users,
   UserRound,
-  X,
+  Users,
+  Utensils,
 } from "lucide-react";
 
-/* ============================================================
-   TYPE
-   ============================================================ */
+import DashboardLayout from "../components/dashboard/DashboardLayout";
 
-type ClassNumber = 1 | 2 | 3 | 4 | 5 | 6;
+/* =========================================================
+   TYPES
+========================================================= */
 
-type Student = {
+type Role = "ADMIN" | "GURU" | "MBG";
+
+interface Student {
   id?: string | number;
   name?: string;
-  nipd?: string;
-  nisn?: string;
-  nik?: string;
+  nama?: string;
+  namaSiswa?: string;
+  studentName?: string;
   class?: string;
-  gender?: string;
-  birthPlace?: string;
-  birthDate?: string;
-  religion?: string;
-  address?: string;
+  kelas?: string;
+  rombel?: string;
   status?: string;
-  notes?: string;
-  extraData?: Record<string, unknown>;
-  [key: string]: unknown;
-};
+}
 
-type DashboardStats = {
-  students: number;
-  examinations: number;
-  reports: number;
-  mbg: number;
-  users: number;
-};
+interface Examination {
+  id?: string | number;
 
-type ClassCounts = Record<ClassNumber, number>;
+  studentId?: string | number;
+  siswaId?: string | number;
+  siswa_id?: string | number;
 
-/* ============================================================
+  studentName?: string;
+  siswaName?: string;
+  namaSiswa?: string;
+  nama_siswa?: string;
+  nama?: string;
+
+  date?: string;
+  tanggal?: string;
+  tanggalPemeriksaan?: string;
+  examinationDate?: string;
+
+  status?: string;
+  kondisi?: string;
+  hasil?: string;
+  statusKesehatan?: string;
+  kesehatan?: string;
+}
+
+interface MenuMBG {
+  id?: string | number;
+
+  tanggal?: string;
+  date?: string;
+
+  namaMenu?: string;
+  menu?: string;
+  nama?: string;
+
+  makananPokok?: string;
+  lauk?: string;
+  sayur?: string;
+  buah?: string;
+
+  status?: string;
+}
+
+interface RegisteredUser {
+  id?: string | number;
+
+  name?: string;
+  nama?: string;
+  fullName?: string;
+
+  username?: string;
+  password?: string;
+
+  role?: Role | string;
+
+  active?: boolean;
+  aktif?: boolean;
+}
+
+interface DashboardData {
+  students: Student[];
+  examinations: Examination[];
+  mbgMenus: MenuMBG[];
+  users: RegisteredUser[];
+}
+
+/* =========================================================
    STORAGE KEYS
-   ============================================================ */
+========================================================= */
 
 const STORAGE_KEYS = {
   students: [
     "students",
-    "data-siswa",
     "dataSiswa",
+    "siswa",
   ],
 
   examinations: [
+    "studentExaminations",
     "examinations",
-    "examination",
     "pemeriksaan",
-    "data-pemeriksaan",
     "dataPemeriksaan",
   ],
 
-  reports: [
-    "reports",
-    "report",
-    "laporan",
-    "data-laporan",
-    "dataLaporan",
-  ],
-
   mbg: [
-    "mbg",
-    "data-mbg",
-    "dataMBG",
+    "mbgMenus",
+    "mbgData",
+    "menusMBG",
+    "menuMBG",
   ],
 
   users: [
+    "registeredUsers",
     "users",
     "pengguna",
-    "data-pengguna",
-    "dataPengguna",
   ],
+} as const;
+
+/* =========================================================
+   EMPTY DATA
+========================================================= */
+
+const EMPTY_DASHBOARD_DATA: DashboardData = {
+  students: [],
+  examinations: [],
+  mbgMenus: [],
+  users: [],
 };
 
-/* ============================================================
-   FORMAT
-   ============================================================ */
+/* =========================================================
+   SAFE JSON PARSER
+========================================================= */
 
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("id-ID").format(value);
+function parseArray<T>(
+  value: string | null
+): T[] {
+  if (!value) {
+    return [];
+  }
+
+  try {
+    const parsed: unknown =
+      JSON.parse(value);
+
+    if (Array.isArray(parsed)) {
+      return parsed as T[];
+    }
+
+    if (
+      parsed &&
+      typeof parsed === "object"
+    ) {
+      const object =
+        parsed as Record<
+          string,
+          unknown
+        >;
+
+      const possibleArrays = [
+        object.data,
+        object.items,
+        object.records,
+        object.results,
+        object.rows,
+      ];
+
+      for (
+        const item of possibleArrays
+      ) {
+        if (Array.isArray(item)) {
+          return item as T[];
+        }
+      }
+    }
+  } catch (error) {
+    console.error(
+      "Gagal membaca data localStorage:",
+      error
+    );
+  }
+
+  return [];
 }
 
-/* ============================================================
-   READ LOCAL STORAGE
-   ============================================================ */
+/* =========================================================
+   READ STORAGE
+========================================================= */
 
-function readArrayFromStorage(
-  keys: string[],
-): unknown[] {
-  if (typeof window === "undefined") {
+function readStorageArray<T>(
+  keys: readonly string[]
+): T[] {
+  if (
+    typeof window === "undefined"
+  ) {
     return [];
   }
 
   for (const key of keys) {
+    const value =
+      window.localStorage.getItem(key);
+
+    if (value === null) {
+      continue;
+    }
+
+    const data =
+      parseArray<T>(value);
+
+    if (data.length > 0) {
+      return data;
+    }
+
     try {
-      const saved =
-        window.localStorage.getItem(key);
-
-      if (!saved) {
-        continue;
-      }
-
       const parsed: unknown =
-        JSON.parse(saved);
+        JSON.parse(value);
 
       if (Array.isArray(parsed)) {
-        return parsed;
-      }
-
-      /*
-       * Beberapa halaman mungkin menyimpan
-       * data dalam bentuk object:
-       *
-       * {
-       *   data: [...]
-       * }
-       */
-
-      if (
-        parsed &&
-        typeof parsed === "object"
-      ) {
-        const object =
-          parsed as Record<
-            string,
-            unknown
-          >;
-
-        const possibleArrays = [
-          object.data,
-          object.items,
-          object.records,
-          object.results,
-          object.rows,
-        ];
-
-        for (
-          const possibleArray of possibleArrays
-        ) {
-          if (
-            Array.isArray(
-              possibleArray,
-            )
-          ) {
-            return possibleArray;
-          }
-        }
+        return parsed as T[];
       }
     } catch {
-      continue;
+      // Lanjut ke key berikutnya
     }
   }
 
   return [];
 }
 
-/* ============================================================
-   VALID STUDENTS
-   ============================================================ */
+/* =========================================================
+   LOAD ALL DASHBOARD DATA
+========================================================= */
 
-function getStudents(): Student[] {
-  const data =
-    readArrayFromStorage(
-      STORAGE_KEYS.students,
-    );
+function createDashboardData(): DashboardData {
+  if (
+    typeof window === "undefined"
+  ) {
+    return EMPTY_DASHBOARD_DATA;
+  }
 
-  return data.filter(
-    (item): item is Student =>
-      Boolean(
-        item &&
-          typeof item === "object",
+  return {
+    students:
+      readStorageArray<Student>(
+        STORAGE_KEYS.students
       ),
+
+    examinations:
+      readStorageArray<Examination>(
+        STORAGE_KEYS.examinations
+      ),
+
+    mbgMenus:
+      readStorageArray<MenuMBG>(
+        STORAGE_KEYS.mbg
+      ),
+
+    users:
+      readStorageArray<RegisteredUser>(
+        STORAGE_KEYS.users
+      ),
+  };
+}
+
+/* =========================================================
+   FORMAT NUMBER
+========================================================= */
+
+function formatNumber(
+  value: number
+): string {
+  return new Intl.NumberFormat(
+    "id-ID"
+  ).format(value);
+}
+
+/* =========================================================
+   FORMAT DATE
+========================================================= */
+
+function formatDate(
+  value: string
+): string {
+  if (!value) {
+    return "-";
+  }
+
+  const date =
+    new Date(value);
+
+  if (
+    Number.isNaN(
+      date.getTime()
+    )
+  ) {
+    return value;
+  }
+
+  return date.toLocaleDateString(
+    "id-ID",
+    {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }
   );
 }
 
-/* ============================================================
-   CLASS DETECTION
-   ============================================================ */
+/* =========================================================
+   STUDENT ID
+========================================================= */
 
-function getClassNumber(
-  value: unknown,
-): ClassNumber | null {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return null;
-  }
+function getStudentId(
+  student: Student
+): string {
+  return String(
+    student.id ?? ""
+  );
+}
 
-  const text =
-    String(value)
+/* =========================================================
+   STUDENT NAME
+========================================================= */
+
+function getStudentName(
+  student: Student
+): string {
+  return (
+    student.name ??
+    student.nama ??
+    student.namaSiswa ??
+    student.studentName ??
+    "Siswa"
+  );
+}
+
+/* =========================================================
+   EXAMINATION STUDENT ID
+========================================================= */
+
+function getExaminationStudentId(
+  examination: Examination
+): string {
+  return String(
+    examination.studentId ??
+      examination.siswaId ??
+      examination.siswa_id ??
+      ""
+  );
+}
+
+/* =========================================================
+   EXAMINATION STUDENT NAME
+========================================================= */
+
+function getExaminationStudentName(
+  examination: Examination
+): string {
+  return (
+    examination.studentName ??
+    examination.siswaName ??
+    examination.namaSiswa ??
+    examination.nama_siswa ??
+    examination.nama ??
+    ""
+  );
+}
+
+/* =========================================================
+   EXAMINATION DATE
+========================================================= */
+
+function getExaminationDate(
+  examination: Examination
+): string {
+  return (
+    examination.date ??
+    examination.tanggal ??
+    examination.tanggalPemeriksaan ??
+    examination.examinationDate ??
+    ""
+  );
+}
+
+/* =========================================================
+   EXAMINATION STATUS
+========================================================= */
+
+function getExaminationStatus(
+  examination: Examination
+): string {
+  const rawStatus =
+    examination.status ??
+    examination.kondisi ??
+    examination.hasil ??
+    examination.statusKesehatan ??
+    examination.kesehatan ??
+    "";
+
+  const status =
+    String(rawStatus)
       .trim()
       .toLowerCase();
 
-  if (!text) {
-    return null;
-  }
-
-  /*
-   * Angka biasa:
-   * Kelas 1
-   * Kelas 2A
-   * 3 B
-   * VII tidak ditangani di sini
-   */
-
-  const digitMatch =
-    text.match(
-      /(?:^|[^0-9])([1-6])(?:[^0-9]|$)/,
-    );
-
-  if (digitMatch) {
-    return Number(
-      digitMatch[1],
-    ) as ClassNumber;
-  }
-
-  /*
-   * Format seperti:
-   * 1A
-   * 2B
-   * 3C
-   */
-
-  const fallbackDigit =
-    text.match(/[1-6]/);
-
-  if (fallbackDigit) {
-    return Number(
-      fallbackDigit[0],
-    ) as ClassNumber;
-  }
-
-  /*
-   * Romawi
-   */
-
-  const romanMap: Record<
-    string,
-    ClassNumber
-  > = {
-    i: 1,
-    ii: 2,
-    iii: 3,
-    iv: 4,
-    v: 5,
-    vi: 6,
-  };
-
-  const romanMatch =
-    text.match(
-      /(?:^|[\s_-])(vi|iv|iii|ii|i)(?:[\s_-]|$)/,
-    );
-
-  if (romanMatch) {
-    return (
-      romanMap[
-        romanMatch[1]
-      ] ?? null
-    );
-  }
-
-  for (
-    const roman of [
-      "vi",
-      "iv",
-      "iii",
-      "ii",
-      "i",
-    ]
-  ) {
-    if (
-      new RegExp(
-        `\\b${roman}\\b`,
-      ).test(text)
-    ) {
-      return romanMap[roman];
-    }
-  }
-
-  return null;
-}
-
-/* ============================================================
-   EXTRA DATA CLASS
-   ============================================================ */
-
-function getClassFromExtraData(
-  student: Student,
-): ClassNumber | null {
   if (
-    !student.extraData ||
-    typeof student.extraData !==
-      "object"
+    status.includes("tidak sehat") ||
+    status.includes("sakit") ||
+    status.includes("tindakan")
   ) {
-    return null;
+    return "Perlu Tindakan";
   }
 
-  const entries =
-    Object.entries(
-      student.extraData,
-    );
-
-  /*
-   * Prioritaskan field yang berkaitan
-   * dengan kelas / rombel.
-   */
-
-  const priority =
-    entries.sort(
-      ([keyA], [keyB]) => {
-        const a =
-          keyA
-            .toLowerCase()
-            .replace(
-              /[\s_-]/g,
-              "",
-            );
-
-        const b =
-          keyB
-            .toLowerCase()
-            .replace(
-              /[\s_-]/g,
-              "",
-            );
-
-        const score = (
-          key: string,
-        ) => {
-          if (
-            key.includes(
-              "rombonganbelajar",
-            )
-          ) {
-            return 100;
-          }
-
-          if (
-            key.includes("rombel")
-          ) {
-            return 90;
-          }
-
-          if (
-            key.includes("kelas")
-          ) {
-            return 80;
-          }
-
-          return 0;
-        };
-
-        return (
-          score(b) -
-          score(a)
-        );
-      },
-    );
-
-  for (
-    const [, value] of priority
+  if (
+    status.includes("pantau") ||
+    status.includes("monitor")
   ) {
-    const result =
-      getClassNumber(value);
-
-    if (result) {
-      return result;
-    }
+    return "Perlu Pantauan";
   }
 
-  return null;
-}
-
-/* ============================================================
-   DETECT STUDENT CLASS
-   ============================================================ */
-
-function detectStudentClass(
-  student: Student,
-): ClassNumber | null {
-  const direct =
-    getClassNumber(
-      student.class,
-    );
-
-  if (direct) {
-    return direct;
+  if (
+    status.includes("sehat") ||
+    status.includes("normal") ||
+    status.includes("baik")
+  ) {
+    return "Sehat";
   }
 
-  return getClassFromExtraData(
-    student,
-  );
+  if (status) {
+    return String(rawStatus);
+  }
+
+  return "Selesai";
 }
 
-/* ============================================================
-   STATUS NORMALIZER
-   ============================================================ */
+/* =========================================================
+   MENU MBG
+========================================================= */
 
-function normalizeStatus(
-  value: unknown,
-) {
-  return String(
-    value ?? "",
-  )
-    .trim()
-    .toLowerCase()
-    .replace(
-      /\s+/g,
-      " ",
-    );
-}
-
-/* ============================================================
-   STUDENT VALIDATION
-   ============================================================ */
-
-function isValidStudent(
-  student: Student,
-) {
+function getMenuName(
+  menu: MenuMBG
+): string {
   return (
-    typeof student.name ===
-      "string" &&
-    student.name.trim()
-      .length > 0
+    menu.namaMenu ??
+    menu.menu ??
+    menu.nama ??
+    menu.makananPokok ??
+    "Menu MBG"
   );
 }
 
-/* ============================================================
-   STORAGE EVENT
-   ============================================================ */
-
-function subscribeStorage(
-  callback: () => void,
-) {
-  if (
-    typeof window ===
-    "undefined"
-  ) {
-    return () => {};
-  }
-
-  const handleUpdate = () => {
-    callback();
-  };
-
-  window.addEventListener(
-    "storage",
-    handleUpdate,
+function getMenuDate(
+  menu: MenuMBG
+): string {
+  return (
+    menu.tanggal ??
+    menu.date ??
+    ""
   );
-
-  window.addEventListener(
-    "focus",
-    handleUpdate,
-  );
-
-  window.addEventListener(
-    "pageshow",
-    handleUpdate,
-  );
-
-  document.addEventListener(
-    "visibilitychange",
-    handleUpdate,
-  );
-
-  return () => {
-    window.removeEventListener(
-      "storage",
-      handleUpdate,
-    );
-
-    window.removeEventListener(
-      "focus",
-      handleUpdate,
-    );
-
-    window.removeEventListener(
-      "pageshow",
-      handleUpdate,
-    );
-
-    document.removeEventListener(
-      "visibilitychange",
-      handleUpdate,
-    );
-  };
 }
 
-/* ============================================================
-   HOME
-   ============================================================ */
+/* =========================================================
+   TODAY
+========================================================= */
 
-export default function AdminDashboard() {
+function getToday(): string {
+  return new Intl.DateTimeFormat(
+    "id-ID",
+    {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }
+  ).format(new Date());
+}
+
+/* =========================================================
+   ADMIN PAGE
+========================================================= */
+
+export default function AdminPage() {
+  return (
+    <DashboardLayout role="ADMIN">
+      <AdminDashboard />
+    </DashboardLayout>
+  );
+}
+
+/* =========================================================
+   ADMIN DASHBOARD
+========================================================= */
+
+function AdminDashboard() {
+  /* =======================================================
+     DASHBOARD STATE
+  ======================================================= */
+
   const [
-    mobileOpen,
-    setMobileOpen,
-  ] = useState(false);
+    dashboardData,
+    setDashboardData,
+  ] = useState<DashboardData>(
+    EMPTY_DASHBOARD_DATA
+  );
 
-  const [
-    refreshKey,
-    setRefreshKey,
-  ] = useState(0);
+  /* =======================================================
+     LOAD DASHBOARD DATA
 
-  const [
-    lastUpdated,
-    setLastUpdated,
-  ] = useState("");
+     Tidak ada variable cache di luar component.
+     Tidak ada reassignment variable global.
+  ======================================================= */
 
-  /* ==========================================================
-     LOAD ALL DATA
-     ========================================================== */
-
-  const loadData =
+  const loadDashboardData =
     useCallback(() => {
-      setRefreshKey(
-        (value) => value + 1,
-      );
+      const data =
+        createDashboardData();
 
-      setLastUpdated(
-        new Date().toLocaleTimeString(
-          "id-ID",
-          {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-          },
-        ),
-      );
+      setDashboardData(data);
     }, []);
 
+  /* =======================================================
+     INITIAL LOAD
+
+     setTimeout digunakan agar tidak
+     melakukan setState secara sinkron
+     langsung ketika effect berjalan.
+  ======================================================= */
+
   useEffect(() => {
-    return subscribeStorage(
-      loadData,
-    );
-  }, [loadData]);
+    const timer =
+      window.setTimeout(() => {
+        loadDashboardData();
+      }, 0);
 
-  /* ==========================================================
-     DATA SISWA
-     ========================================================== */
-
-  const students =
-    useMemo(() => {
-      void refreshKey;
-
-      return getStudents().filter(
-        isValidStudent,
+    return () => {
+      window.clearTimeout(
+        timer
       );
-    }, [refreshKey]);
+    };
+  }, [loadDashboardData]);
 
-  /* ==========================================================
-     DATA PEMERIKSAAN
-     ========================================================== */
+  /* =======================================================
+     AUTO REFRESH
 
-  const examinations =
-    useMemo(() => {
-      void refreshKey;
+     Dashboard membaca localStorage
+     setiap 3 detik.
+  ======================================================= */
 
-      return readArrayFromStorage(
-        STORAGE_KEYS.examinations,
+  useEffect(() => {
+    const interval =
+      window.setInterval(() => {
+        loadDashboardData();
+      }, 3000);
+
+    return () => {
+      window.clearInterval(
+        interval
       );
-    }, [refreshKey]);
+    };
+  }, [loadDashboardData]);
 
-  /* ==========================================================
-     DATA LAPORAN
-     ========================================================== */
+  /* =======================================================
+     CUSTOM DASHBOARD EVENT
 
-  const reports =
-    useMemo(() => {
-      void refreshKey;
+     Halaman Data Siswa,
+     Pemeriksaan,
+     MBG,
+     Pengguna
+     dapat memanggil:
 
-      return readArrayFromStorage(
-        STORAGE_KEYS.reports,
-      );
-    }, [refreshKey]);
+     window.dispatchEvent(
+       new Event("dashboard-data-updated")
+     );
+  ======================================================= */
 
-  /* ==========================================================
-     DATA MBG
-     ========================================================== */
+  useEffect(() => {
+    const handleDashboardUpdate =
+      () => {
+        loadDashboardData();
+      };
 
-  const mbg =
-    useMemo(() => {
-      void refreshKey;
-
-      return readArrayFromStorage(
-        STORAGE_KEYS.mbg,
-      );
-    }, [refreshKey]);
-
-  /* ==========================================================
-     DATA PENGGUNA
-     ========================================================== */
-
-  const users =
-    useMemo(() => {
-      void refreshKey;
-
-      return readArrayFromStorage(
-        STORAGE_KEYS.users,
-      );
-    }, [refreshKey]);
-
-  /* ==========================================================
-     DASHBOARD STATS
-     ========================================================== */
-
-  const stats: DashboardStats =
-    useMemo(
-      () => ({
-        students:
-          students.length,
-
-        examinations:
-          examinations.length,
-
-        reports:
-          reports.length,
-
-        mbg:
-          mbg.length,
-
-        users:
-          users.length,
-      }),
-      [
-        students,
-        examinations,
-        reports,
-        mbg,
-        users,
-      ],
+    window.addEventListener(
+      "dashboard-data-updated",
+      handleDashboardUpdate
     );
 
-  /* ==========================================================
-     STATUS PEMERIKSAAN SISWA
-     ========================================================== */
+    return () => {
+      window.removeEventListener(
+        "dashboard-data-updated",
+        handleDashboardUpdate
+      );
+    };
+  }, [loadDashboardData]);
 
-  const examinationStats =
+  /* =======================================================
+     DATA
+  ======================================================= */
+
+  const {
+    students,
+    examinations,
+    mbgMenus,
+    users,
+  } = dashboardData;
+
+  /* =======================================================
+     LATEST EXAMINATION PER STUDENT
+  ======================================================= */
+
+  const latestExaminationMap =
     useMemo(() => {
-      let checked = 0;
-      let unchecked = 0;
-      let healthy = 0;
-      let monitoring = 0;
-      let action = 0;
+      const map =
+        new Map<
+          string,
+          Examination
+        >();
 
-      students.forEach(
-        (student) => {
-          const status =
-            normalizeStatus(
-              student.status,
-            );
+      for (
+        const examination of examinations
+      ) {
+        const studentId =
+          getExaminationStudentId(
+            examination
+          );
 
-          if (
-            !status ||
-            status ===
-              "belum diperiksa"
-          ) {
-            unchecked++;
-            return;
-          }
+        if (!studentId) {
+          continue;
+        }
 
-          checked++;
+        const existing =
+          map.get(studentId);
 
-          if (
-            status === "sehat"
-          ) {
-            healthy++;
-          } else if (
-            status.includes(
-              "pantauan",
+        if (!existing) {
+          map.set(
+            studentId,
+            examination
+          );
+          continue;
+        }
+
+        const existingDate =
+          new Date(
+            getExaminationDate(
+              existing
             )
-          ) {
-            monitoring++;
-          } else if (
-            status.includes(
-              "tindakan",
+          ).getTime();
+
+        const currentDate =
+          new Date(
+            getExaminationDate(
+              examination
             )
-          ) {
-            action++;
-          }
-        },
-      );
+          ).getTime();
 
-      return {
-        checked,
-        unchecked,
-        healthy,
-        monitoring,
-        action,
-      };
-    }, [students]);
+        if (
+          currentDate >=
+          existingDate
+        ) {
+          map.set(
+            studentId,
+            examination
+          );
+        }
+      }
 
-  /* ==========================================================
-     CLASS COUNTS
-     ========================================================== */
+      return map;
+    }, [
+      examinations,
+    ]);
 
-  const classCounts =
-    useMemo<ClassCounts>(() => {
-      const counts: ClassCounts =
-        {
-          1: 0,
-          2: 0,
-          3: 0,
-          4: 0,
-          5: 0,
-          6: 0,
-        };
+  /* =======================================================
+     STATISTIK SISWA
+  ======================================================= */
 
-      students.forEach(
-        (student) => {
-          const classNumber =
-            detectStudentClass(
-              student,
-            );
+  const totalStudents =
+    students.length;
 
-          if (classNumber) {
-            counts[
-              classNumber
-            ]++;
-          }
-        },
-      );
-
-      return counts;
-    }, [students]);
-
-  /* ==========================================================
-     GENDER
-     ========================================================== */
-
-  const genderStats =
-    useMemo(() => {
-      let male = 0;
-      let female = 0;
-
-      students.forEach(
-        (student) => {
-          const gender =
-            normalizeStatus(
-              student.gender,
-            );
-
-          if (
-            [
-              "l",
-              "lk",
-              "laki-laki",
-              "laki laki",
-              "male",
-            ].includes(gender)
-          ) {
-            male++;
-          }
-
-          if (
-            [
-              "p",
-              "pr",
-              "perempuan",
-              "female",
-            ].includes(gender)
-          ) {
-            female++;
-          }
-        },
-      );
-
-      return {
-        male,
-        female,
-      };
-    }, [students]);
-
-  /* ==========================================================
-     ACTIVE CLASS
-     ========================================================== */
-
-  const activeClasses =
-    Object.values(
-      classCounts,
-    ).filter(
-      (value) => value > 0,
+  const checkedStudents =
+    students.filter(
+      (student) =>
+        latestExaminationMap.has(
+          getStudentId(student)
+        )
     ).length;
 
-  /* ==========================================================
-     PERCENTAGES
-     ========================================================== */
+  const uncheckedStudents =
+    Math.max(
+      totalStudents -
+        checkedStudents,
+      0
+    );
 
-  const checkedPercentage =
-    stats.students > 0
+  /* =======================================================
+     STATUS KESEHATAN
+  ======================================================= */
+
+  const healthyStudents =
+    students.filter(
+      (student) => {
+        const examination =
+          latestExaminationMap.get(
+            getStudentId(student)
+          );
+
+        return (
+          examination !==
+            undefined &&
+          getExaminationStatus(
+            examination
+          ) === "Sehat"
+        );
+      }
+    ).length;
+
+  const monitoringStudents =
+    students.filter(
+      (student) => {
+        const examination =
+          latestExaminationMap.get(
+            getStudentId(student)
+          );
+
+        return (
+          examination !==
+            undefined &&
+          getExaminationStatus(
+            examination
+          ) ===
+            "Perlu Pantauan"
+        );
+      }
+    ).length;
+
+  const actionStudents =
+    students.filter(
+      (student) => {
+        const examination =
+          latestExaminationMap.get(
+            getStudentId(student)
+          );
+
+        return (
+          examination !==
+            undefined &&
+          getExaminationStatus(
+            examination
+          ) ===
+            "Perlu Tindakan"
+        );
+      }
+    ).length;
+
+  /* =======================================================
+     PERCENTAGE
+  ======================================================= */
+
+  const examinationPercentage =
+    totalStudents > 0
       ? Math.round(
-          (examinationStats.checked /
-            stats.students) *
-            100,
+          (checkedStudents /
+            totalStudents) *
+            100
         )
       : 0;
 
-  const uncheckedPercentage =
-    stats.students > 0
+  const healthyPercentage =
+    totalStudents > 0
       ? Math.round(
-          (examinationStats.unchecked /
-            stats.students) *
-            100,
+          (healthyStudents /
+            totalStudents) *
+            100
         )
       : 0;
 
-  /* ==========================================================
-     MENU
-     ========================================================== */
+  const monitoringPercentage =
+    totalStudents > 0
+      ? Math.round(
+          (monitoringStudents /
+            totalStudents) *
+            100
+        )
+      : 0;
 
-  const menu = [
-    {
-      href: "/admin",
-      label: "Dashboard",
-      icon: LayoutDashboard,
-    },
-    {
-      href: "/admin/data-siswa",
-      label: "Data Siswa",
-      icon: GraduationCap,
-      count: stats.students,
-    },
-    {
-      href: "/admin/pemeriksaan",
-      label: "Pemeriksaan",
-      icon: ClipboardCheck,
-      count: stats.examinations,
-    },
-    {
-      href: "/admin/laporan",
-      label: "Laporan",
-      icon: FileBarChart,
-      count: stats.reports,
-    },
-    {
-      href: "/admin/mbg",
-      label: "MBG",
-      icon: Soup,
-      count: stats.mbg,
-    },
-    {
-      href: "/admin/pengguna",
-      label: "Pengguna",
-      icon: Users,
-      count: stats.users,
-    },
-  ];
+  const actionPercentage =
+    totalStudents > 0
+      ? Math.round(
+          (actionStudents /
+            totalStudents) *
+            100
+        )
+      : 0;
 
-  /* ==========================================================
+  /* =======================================================
+     USERS
+  ======================================================= */
+
+  const totalUsers =
+    users.length;
+
+  const adminUsers =
+    users.filter(
+      (user) =>
+        String(
+          user.role ?? ""
+        ).toUpperCase() ===
+        "ADMIN"
+    ).length;
+
+  const guruUsers =
+    users.filter(
+      (user) =>
+        String(
+          user.role ?? ""
+        ).toUpperCase() ===
+        "GURU"
+    ).length;
+
+  const mbgUsers =
+    users.filter(
+      (user) =>
+        String(
+          user.role ?? ""
+        ).toUpperCase() ===
+        "MBG"
+    ).length;
+
+  const activeUsers =
+    users.filter(
+      (user) =>
+        user.active !== false &&
+        user.aktif !== false
+    ).length;
+
+  /* =======================================================
+     MBG
+  ======================================================= */
+
+  const totalMBG =
+    mbgMenus.length;
+
+  const latestMBGMenus =
+    useMemo(() => {
+      return [...mbgMenus]
+        .sort((a, b) => {
+          const dateA =
+            new Date(
+              getMenuDate(a)
+            ).getTime();
+
+          const dateB =
+            new Date(
+              getMenuDate(b)
+            ).getTime();
+
+          return dateB - dateA;
+        })
+        .slice(0, 5);
+    }, [
+      mbgMenus,
+    ]);
+
+  /* =======================================================
+     RECENT EXAMINATIONS
+  ======================================================= */
+
+  const recentExaminations =
+    useMemo(() => {
+      return [...examinations]
+        .sort((a, b) => {
+          const dateA =
+            new Date(
+              getExaminationDate(a)
+            ).getTime();
+
+          const dateB =
+            new Date(
+              getExaminationDate(b)
+            ).getTime();
+
+          return dateB - dateA;
+        })
+        .slice(0, 5);
+    }, [
+      examinations,
+    ]);
+
+  /* =======================================================
+     MANUAL REFRESH
+  ======================================================= */
+
+  const handleRefresh =
+    useCallback(() => {
+      loadDashboardData();
+    }, [
+      loadDashboardData,
+    ]);
+
+  /* =======================================================
      RENDER
-     ========================================================== */
+  ======================================================= */
 
   return (
-    <div className="admin-dashboard">
-      {/* ======================================================
-          SIDEBAR
-      ====================================================== */}
+    <div className="w-full space-y-6">
 
-      <aside
-        className={
-          mobileOpen
-            ? "admin-sidebar admin-sidebar-open"
-            : "admin-sidebar"
-        }
-      >
-        <div className="admin-brand">
-          <img
-            src="/logo.png"
-            alt="Logo sekolah"
-          />
+      {/* =================================================
+          HEADER
+      ================================================= */}
+
+      <section>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
 
           <div>
-            <strong>
-              SD NEGERI
-            </strong>
+            <p className="text-sm font-semibold text-[#0f766e]">
+              Dashboard Administrator
+            </p>
 
-            <span>
-              104215 SUDIREJO
-            </span>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+              Selamat Datang,
+              Administrator 👋
+            </h1>
+
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-500">
+              Pantau seluruh data
+              kesehatan sekolah
+              dalam satu dashboard.
+            </p>
           </div>
 
-          <button
-            type="button"
-            className="admin-mobile-close"
-            onClick={() =>
-              setMobileOpen(false)
-            }
-          >
-            <X size={20} />
-          </button>
-        </div>
+          <div className="flex items-center gap-3">
 
-        <div className="admin-sidebar-title">
-          ADMINISTRATOR
-        </div>
+            <div className="hidden items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-600 shadow-sm sm:flex">
 
-        <nav className="admin-sidebar-nav">
-          {menu.map((item) => {
-            const Icon =
-              item.icon;
-
-            return (
-              <a
-                key={item.href}
-                href={item.href}
-                className={
-                  item.href ===
-                  "/admin"
-                    ? "admin-nav-item active"
-                    : "admin-nav-item"
-                }
-                onClick={() =>
-                  setMobileOpen(
-                    false,
-                  )
-                }
-              >
-                <span className="admin-nav-icon">
-                  <Icon size={19} />
-                </span>
-
-                <span className="admin-nav-label">
-                  {item.label}
-                </span>
-
-                {typeof item.count ===
-                  "number" && (
-                  <span className="admin-nav-count">
-                    {formatNumber(
-                      item.count,
-                    )}
-                  </span>
-                )}
-              </a>
-            );
-          })}
-        </nav>
-
-        <div className="admin-sidebar-footer">
-          <ShieldCheck
-            size={18}
-          />
-
-          <span>
-            Sistem Administrasi
-            Sekolah
-          </span>
-        </div>
-      </aside>
-
-      {/* ======================================================
-          MAIN
-      ====================================================== */}
-
-      <div className="admin-main">
-        {/* HEADER */}
-
-        <header className="admin-header">
-          <div className="admin-header-left">
-            <button
-              type="button"
-              className="admin-menu-button"
-              onClick={() =>
-                setMobileOpen(
-                  (value) => !value,
-                )
-              }
-              aria-label="Menu"
-            >
-              <Menu size={22} />
-            </button>
-
-            <div>
-              <span>
-                ADMINISTRATOR
-              </span>
-
-              <h1>
-                Dashboard
-              </h1>
-            </div>
-          </div>
-
-          <div className="admin-header-right">
-            <button
-              type="button"
-              className="admin-refresh-button"
-              onClick={loadData}
-              title="Muat ulang data"
-            >
-              <RefreshCw
+              <CalendarDays
                 size={17}
+                className="text-[#0f766e]"
               />
 
               <span>
-                Refresh
+                {getToday()}
               </span>
+
+            </div>
+
+            <button
+              type="button"
+              onClick={
+                handleRefresh
+              }
+              className="
+                flex
+                h-11
+                w-11
+                items-center
+                justify-center
+                rounded-xl
+                border
+                border-gray-200
+                bg-white
+                text-gray-500
+                shadow-sm
+                transition
+                hover:border-[#0f766e]
+                hover:text-[#0f766e]
+              "
+              title="Refresh data"
+              aria-label="Refresh data"
+            >
+              <RefreshCw
+                size={18}
+              />
             </button>
 
-            <div className="admin-user">
-              <span className="admin-user-avatar">
-                <UserRound
-                  size={18}
-                />
-              </span>
-
-              <div>
-                <strong>
-                  Administrator
-                </strong>
-
-                <small>
-                  Pengelola Sekolah
-                </small>
-              </div>
-            </div>
           </div>
-        </header>
+        </div>
+      </section>
 
-        {/* CONTENT */}
+      {/* =================================================
+          STATISTIK UTAMA
+      ================================================= */}
 
-        <main className="admin-content">
-          {/* WELCOME */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 
-          <section className="admin-welcome">
+        <StatCard
+          title="Total Siswa"
+          value={formatNumber(
+            totalStudents
+          )}
+          description="Data dari Data Siswa"
+          icon={
+            GraduationCap
+          }
+          iconClass="bg-emerald-50 text-emerald-600"
+        />
+
+        <StatCard
+          title="Sudah Diperiksa"
+          value={formatNumber(
+            checkedStudents
+          )}
+          description={`${examinationPercentage}% dari total siswa`}
+          icon={
+            ClipboardCheck
+          }
+          iconClass="bg-blue-50 text-blue-600"
+        />
+
+        <StatCard
+          title="Perlu Pantauan"
+          value={formatNumber(
+            monitoringStudents
+          )}
+          description="Berdasarkan pemeriksaan terbaru"
+          icon={
+            AlertTriangle
+          }
+          iconClass="bg-amber-50 text-amber-600"
+        />
+
+        <StatCard
+          title="Pengguna Aktif"
+          value={formatNumber(
+            activeUsers
+          )}
+          description={`${guruUsers} Guru · ${mbgUsers} MBG`}
+          icon={
+            Users
+          }
+          iconClass="bg-purple-50 text-purple-600"
+        />
+
+      </section>
+
+      {/* =================================================
+          STATISTIK PEMERIKSAAN
+      ================================================= */}
+
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+
+        <div className="rounded-2xl border border-gray-200 bg-white shadow-sm xl:col-span-2">
+
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-5 sm:px-6">
+
             <div>
-              <span className="admin-kicker">
-                SISTEM INFORMASI SEKOLAH
-              </span>
-
-              <h2>
-                Selamat Datang di
-                Dashboard Admin
+              <h2 className="font-bold text-gray-900">
+                Statistik Pemeriksaan
               </h2>
 
-              <p>
-                Pantau seluruh data
-                administrasi sekolah
-                dari satu dashboard.
+              <p className="mt-1 text-xs text-gray-500">
+                Data langsung dari
+                menu Pemeriksaan
               </p>
             </div>
 
-            <div className="admin-welcome-icon">
-              <BarChart3
-                size={46}
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#0f766e]">
+
+              <Activity
+                size={19}
               />
+
             </div>
-          </section>
 
-          {/* ==================================================
-              MAIN STATISTICS
-          ================================================== */}
+          </div>
 
-          <section className="admin-stat-grid">
-            {/* SISWA */}
+          <div className="p-5 sm:p-6">
 
-            <a
-              href="/admin/data-siswa"
-              className="admin-stat-card blue"
-            >
-              <div className="admin-stat-top">
-                <span>
-                  DATA SISWA
+            <div className="mb-6">
+
+              <div className="mb-2 flex items-center justify-between">
+
+                <span className="text-sm font-semibold text-gray-700">
+                  Progress Pemeriksaan
                 </span>
 
-                <GraduationCap
-                  size={23}
-                />
-              </div>
-
-              <strong>
-                {formatNumber(
-                  stats.students,
-                )}
-              </strong>
-
-              <small>
-                Total siswa terdaftar
-              </small>
-            </a>
-
-            {/* PEMERIKSAAN */}
-
-            <a
-              href="/admin/pemeriksaan"
-              className="admin-stat-card green"
-            >
-              <div className="admin-stat-top">
-                <span>
-                  PEMERIKSAAN
+                <span className="text-sm font-bold text-[#0f766e]">
+                  {examinationPercentage}%
                 </span>
 
-                <ClipboardCheck
-                  size={23}
-                />
               </div>
 
-              <strong>
-                {formatNumber(
-                  stats.examinations,
-                )}
-              </strong>
+              <div className="h-3 overflow-hidden rounded-full bg-gray-100">
 
-              <small>
-                Data pemeriksaan
-              </small>
-            </a>
+                <div
+                  className="h-full rounded-full bg-[#0f766e] transition-all duration-500"
+                  style={{
+                    width: `${Math.min(
+                      examinationPercentage,
+                      100
+                    )}%`,
+                  }}
+                />
 
-            {/* LAPORAN */}
+              </div>
+
+              <div className="mt-2 flex justify-between text-xs text-gray-400">
+
+                <span>
+                  {formatNumber(
+                    checkedStudents
+                  )}{" "}
+                  diperiksa
+                </span>
+
+                <span>
+                  {formatNumber(
+                    uncheckedStudents
+                  )}{" "}
+                  belum diperiksa
+                </span>
+
+              </div>
+
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+
+              <HealthMiniCard
+                title="Sehat"
+                value={
+                  healthyStudents
+                }
+                percentage={
+                  healthyPercentage
+                }
+                icon={
+                  CheckCircle2
+                }
+                className="text-emerald-600"
+                bgClass="bg-emerald-50"
+              />
+
+              <HealthMiniCard
+                title="Perlu Pantauan"
+                value={
+                  monitoringStudents
+                }
+                percentage={
+                  monitoringPercentage
+                }
+                icon={
+                  AlertTriangle
+                }
+                className="text-amber-600"
+                bgClass="bg-amber-50"
+              />
+
+              <HealthMiniCard
+                title="Perlu Tindakan"
+                value={
+                  actionStudents
+                }
+                percentage={
+                  actionPercentage
+                }
+                icon={
+                  HeartPulse
+                }
+                className="text-red-600"
+                bgClass="bg-red-50"
+              />
+
+            </div>
+          </div>
+        </div>
+
+        {/* =================================================
+            STATUS KESEHATAN
+        ================================================= */}
+
+        <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+
+          <div className="border-b border-gray-100 px-5 py-5">
+
+            <div className="flex items-center justify-between">
+
+              <div>
+                <h2 className="font-bold text-gray-900">
+                  Status Kesehatan
+                </h2>
+
+                <p className="mt-1 text-xs text-gray-500">
+                  Pemeriksaan terbaru
+                </p>
+              </div>
+
+              <HeartPulse
+                size={20}
+                className="text-[#0f766e]"
+              />
+
+            </div>
+
+          </div>
+
+          <div className="space-y-5 p-5">
+
+            <HealthStatus
+              label="Sehat"
+              value={
+                healthyStudents
+              }
+              percentage={
+                healthyPercentage
+              }
+              icon={
+                CheckCircle2
+              }
+              className="text-emerald-600"
+              barClass="bg-emerald-500"
+            />
+
+            <HealthStatus
+              label="Perlu Pantauan"
+              value={
+                monitoringStudents
+              }
+              percentage={
+                monitoringPercentage
+              }
+              icon={
+                AlertTriangle
+              }
+              className="text-amber-600"
+              barClass="bg-amber-500"
+            />
+
+            <HealthStatus
+              label="Perlu Tindakan"
+              value={
+                actionStudents
+              }
+              percentage={
+                actionPercentage
+              }
+              icon={
+                HeartPulse
+              }
+              className="text-red-600"
+              barClass="bg-red-500"
+            />
+
+          </div>
+
+          <div className="border-t border-gray-100 p-5">
 
             <a
               href="/admin/laporan"
-              className="admin-stat-card purple"
+              className="
+                flex
+                w-full
+                items-center
+                justify-center
+                gap-2
+                rounded-xl
+                border
+                border-gray-200
+                bg-white
+                px-4
+                py-3
+                text-sm
+                font-semibold
+                text-gray-700
+                transition
+                hover:border-[#0f766e]
+                hover:bg-emerald-50
+                hover:text-[#0f766e]
+              "
             >
-              <div className="admin-stat-top">
-                <span>
-                  LAPORAN
-                </span>
+              Buka Laporan
 
-                <FileBarChart
-                  size={23}
-                />
-              </div>
+              <ArrowRight
+                size={16}
+              />
 
-              <strong>
-                {formatNumber(
-                  stats.reports,
-                )}
-              </strong>
-
-              <small>
-                Laporan tersimpan
-              </small>
             </a>
 
-            {/* MBG */}
+          </div>
+
+        </div>
+
+      </section>
+
+      {/* =================================================
+          RINGKASAN MODUL
+      ================================================= */}
+
+      <section>
+
+        <div className="mb-4">
+
+          <h2 className="text-lg font-bold text-gray-900">
+            Ringkasan Modul
+          </h2>
+
+          <p className="mt-1 text-sm text-gray-500">
+            Semua data diambil dari
+            modul aplikasi.
+          </p>
+
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+
+          <ModuleCard
+            title="Data Siswa"
+            value={
+              totalStudents
+            }
+            label="siswa"
+            href="/admin/data-siswa"
+            icon={
+              GraduationCap
+            }
+            iconClass="bg-blue-50 text-blue-600"
+          />
+
+          <ModuleCard
+            title="Pemeriksaan"
+            value={
+              examinations.length
+            }
+            label="pemeriksaan"
+            href="/admin/pemeriksaan"
+            icon={
+              ClipboardCheck
+            }
+            iconClass="bg-emerald-50 text-emerald-600"
+          />
+
+          <ModuleCard
+            title="Laporan"
+            value={
+              checkedStudents
+            }
+            label="rekap pemeriksaan"
+            href="/admin/laporan"
+            icon={
+              FileText
+            }
+            iconClass="bg-purple-50 text-purple-600"
+          />
+
+          <ModuleCard
+            title="MBG"
+            value={
+              totalMBG
+            }
+            label="menu MBG"
+            href="/admin/mbg"
+            icon={
+              Utensils
+            }
+            iconClass="bg-orange-50 text-orange-600"
+          />
+
+          <ModuleCard
+            title="Pengguna"
+            value={
+              totalUsers
+            }
+            label="akun"
+            href="/admin/pengguna"
+            icon={
+              Users
+            }
+            iconClass="bg-cyan-50 text-cyan-600"
+          />
+
+        </div>
+
+      </section>
+
+      {/* =================================================
+          DATA TERBARU
+      ================================================= */}
+
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+
+        {/* PEMERIKSAAN TERBARU */}
+
+        <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-5">
+
+            <div>
+
+              <h2 className="font-bold text-gray-900">
+                Pemeriksaan Terbaru
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-500">
+                Data terbaru pemeriksaan siswa
+              </p>
+
+            </div>
+
+            <a
+              href="/admin/pemeriksaan"
+              className="text-xs font-semibold text-[#0f766e] hover:underline"
+            >
+              Lihat semua
+            </a>
+
+          </div>
+
+          {recentExaminations.length >
+          0 ? (
+            <div className="divide-y divide-gray-100">
+
+              {recentExaminations.map(
+                (
+                  examination,
+                  index
+                ) => {
+                  const status =
+                    getExaminationStatus(
+                      examination
+                    );
+
+                  return (
+                    <div
+                      key={
+                        String(
+                          examination.id ??
+                            `${getExaminationStudentName(
+                              examination
+                            )}-${index}`
+                        )
+                      }
+                      className="flex items-center justify-between gap-4 px-5 py-4"
+                    >
+
+                      <div className="flex min-w-0 items-center gap-3">
+
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#0f766e]">
+
+                          <HeartPulse
+                            size={18}
+                          />
+
+                        </div>
+
+                        <div className="min-w-0">
+
+                          <p className="truncate text-sm font-semibold text-gray-900">
+                            {getExaminationStudentName(
+                              examination
+                            ) ||
+                              getStudentName(
+                                {}
+                              )}
+                          </p>
+
+                          <p className="mt-1 text-xs text-gray-400">
+                            {formatDate(
+                              getExaminationDate(
+                                examination
+                              )
+                            )}
+                          </p>
+
+                        </div>
+
+                      </div>
+
+                      <span
+                        className={`
+                          shrink-0
+                          rounded-full
+                          px-3
+                          py-1.5
+                          text-xs
+                          font-semibold
+                          ${
+                            status ===
+                            "Sehat"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : status ===
+                                "Perlu Pantauan"
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-red-50 text-red-700"
+                          }
+                        `}
+                      >
+                        {status}
+                      </span>
+
+                    </div>
+                  );
+                }
+              )}
+
+            </div>
+          ) : (
+            <EmptyState
+              icon={
+                ClipboardCheck
+              }
+              title="Belum ada pemeriksaan"
+              description="Data pemeriksaan akan tampil di sini."
+            />
+          )}
+
+        </div>
+
+        {/* MBG TERBARU */}
+
+        <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-5">
+
+            <div>
+
+              <h2 className="font-bold text-gray-900">
+                Menu MBG Terbaru
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-500">
+                Data langsung dari modul MBG
+              </p>
+
+            </div>
 
             <a
               href="/admin/mbg"
-              className="admin-stat-card orange"
+              className="text-xs font-semibold text-[#0f766e] hover:underline"
             >
-              <div className="admin-stat-top">
-                <span>
-                  MBG
-                </span>
-
-                <Soup
-                  size={23}
-                />
-              </div>
-
-              <strong>
-                {formatNumber(
-                  stats.mbg,
-                )}
-              </strong>
-
-              <small>
-                Data MBG
-              </small>
+              Lihat semua
             </a>
 
-            {/* PENGGUNA */}
+          </div>
 
-            <a
-              href="/admin/pengguna"
-              className="admin-stat-card cyan"
-            >
-              <div className="admin-stat-top">
-                <span>
-                  PENGGUNA
-                </span>
+          {latestMBGMenus.length >
+          0 ? (
+            <div className="divide-y divide-gray-100">
 
-                <Users
-                  size={23}
-                />
-              </div>
-
-              <strong>
-                {formatNumber(
-                  stats.users,
-                )}
-              </strong>
-
-              <small>
-                Pengguna sistem
-              </small>
-            </a>
-          </section>
-
-          {/* ==================================================
-              TWO COLUMNS
-          ================================================== */}
-
-          <section className="admin-dashboard-grid">
-            {/* PEMERIKSAAN */}
-
-            <article className="admin-panel">
-              <div className="admin-panel-heading">
-                <div>
-                  <span>
-                    STATUS PEMERIKSAAN
-                  </span>
-
-                  <h3>
-                    Pemeriksaan Siswa
-                  </h3>
-                </div>
-
-                <ClipboardCheck
-                  size={22}
-                />
-              </div>
-
-              <div className="admin-progress-item">
-                <div>
-                  <span>
-                    Sudah Diperiksa
-                  </span>
-
-                  <strong>
-                    {formatNumber(
-                      examinationStats.checked,
-                    )}
-                  </strong>
-                </div>
-
-                <div className="admin-progress">
-                  <i
-                    style={{
-                      width: `${checkedPercentage}%`,
-                    }}
-                  />
-                </div>
-
-                <small>
-                  {checkedPercentage}%
-                  dari seluruh siswa
-                </small>
-              </div>
-
-              <div className="admin-progress-item">
-                <div>
-                  <span>
-                    Belum Diperiksa
-                  </span>
-
-                  <strong>
-                    {formatNumber(
-                      examinationStats.unchecked,
-                    )}
-                  </strong>
-                </div>
-
-                <div className="admin-progress warning">
-                  <i
-                    style={{
-                      width: `${uncheckedPercentage}%`,
-                    }}
-                  />
-                </div>
-
-                <small>
-                  {uncheckedPercentage}%
-                  dari seluruh siswa
-                </small>
-              </div>
-
-              <div className="admin-mini-stats">
-                <div>
-                  <CheckCircle2
-                    size={17}
-                  />
-
-                  <span>
-                    Sehat
-                  </span>
-
-                  <strong>
-                    {
-                      examinationStats.healthy
+              {latestMBGMenus.map(
+                (
+                  menu,
+                  index
+                ) => (
+                  <div
+                    key={
+                      String(
+                        menu.id ??
+                          `${getMenuName(
+                            menu
+                          )}-${index}`
+                      )
                     }
-                  </strong>
-                </div>
-
-                <div>
-                  <Activity
-                    size={17}
-                  />
-
-                  <span>
-                    Pantauan
-                  </span>
-
-                  <strong>
-                    {
-                      examinationStats.monitoring
-                    }
-                  </strong>
-                </div>
-
-                <div>
-                  <AlertCircle
-                    size={17}
-                  />
-
-                  <span>
-                    Tindakan
-                  </span>
-
-                  <strong>
-                    {
-                      examinationStats.action
-                    }
-                  </strong>
-                </div>
-              </div>
-            </article>
-
-            {/* KOMPOSISI SISWA */}
-
-            <article className="admin-panel">
-              <div className="admin-panel-heading">
-                <div>
-                  <span>
-                    KOMPOSISI SISWA
-                  </span>
-
-                  <h3>
-                    Jenis Kelamin
-                  </h3>
-                </div>
-
-                <Users
-                  size={22}
-                />
-              </div>
-
-              <div className="admin-gender-cards">
-                <div className="admin-gender-card male">
-                  <span>
-                    Laki-laki
-                  </span>
-
-                  <strong>
-                    {formatNumber(
-                      genderStats.male,
-                    )}
-                  </strong>
-
-                  <small>
-                    siswa
-                  </small>
-                </div>
-
-                <div className="admin-gender-card female">
-                  <span>
-                    Perempuan
-                  </span>
-
-                  <strong>
-                    {formatNumber(
-                      genderStats.female,
-                    )}
-                  </strong>
-
-                  <small>
-                    siswa
-                  </small>
-                </div>
-              </div>
-
-              <div className="admin-summary-line">
-                <span>
-                  Total siswa
-                </span>
-
-                <strong>
-                  {formatNumber(
-                    stats.students,
-                  )}
-                </strong>
-              </div>
-
-              <div className="admin-summary-line">
-                <span>
-                  Kelas aktif
-                </span>
-
-                <strong>
-                  {activeClasses}
-                </strong>
-              </div>
-            </article>
-          </section>
-
-          {/* ==================================================
-              KELAS
-          ================================================== */}
-
-          <section className="admin-panel">
-            <div className="admin-panel-heading">
-              <div>
-                <span>
-                  DISTRIBUSI SISWA
-                </span>
-
-                <h3>
-                  Jumlah Siswa per Kelas
-                </h3>
-              </div>
-
-              <BookOpen size={22} />
-            </div>
-
-            <div className="admin-class-grid">
-              {(
-                [
-                  1,
-                  2,
-                  3,
-                  4,
-                  5,
-                  6,
-                ] as ClassNumber[]
-              ).map(
-                (classNumber) => (
-                  <a
-                    key={classNumber}
-                    href="/admin/data-siswa"
-                    className="admin-class-card"
+                    className="flex items-center justify-between gap-4 px-5 py-4"
                   >
-                    <span>
-                      KELAS
+
+                    <div className="flex min-w-0 items-center gap-3">
+
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+
+                        <Utensils
+                          size={18}
+                        />
+
+                      </div>
+
+                      <div className="min-w-0">
+
+                        <p className="truncate text-sm font-semibold text-gray-900">
+                          {getMenuName(
+                            menu
+                          )}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-400">
+                          {formatDate(
+                            getMenuDate(
+                              menu
+                            )
+                          )}
+                        </p>
+
+                      </div>
+
+                    </div>
+
+                    <span className="shrink-0 rounded-full bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700">
+                      MBG
                     </span>
 
-                    <strong>
-                      {classNumber}
-                    </strong>
-
-                    <small>
-                      {formatNumber(
-                        classCounts[
-                          classNumber
-                        ],
-                      )}{" "}
-                      siswa
-                    </small>
-                  </a>
-                ),
+                  </div>
+                )
               )}
+
             </div>
-          </section>
+          ) : (
+            <EmptyState
+              icon={
+                Utensils
+              }
+              title="Belum ada menu MBG"
+              description="Data menu MBG akan tampil di sini."
+            />
+          )}
 
-          {/* ==================================================
-              MODUL SISTEM
-          ================================================== */}
+        </div>
 
-          <section>
-            <div className="admin-section-title">
-              <div>
-                <span>
-                  PUSAT DATA
-                </span>
+      </section>
 
-                <h3>
-                  Modul Administrasi
-                </h3>
-              </div>
+      {/* =================================================
+          PENGGUNA & STATUS SISTEM
+      ================================================= */}
 
-              <small>
-                Semua data terhubung
-                ke dashboard
-              </small>
-            </div>
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 
-            <div className="admin-module-grid">
-              <a
-                href="/admin/data-siswa"
-                className="admin-module-card"
-              >
-                <span className="blue">
-                  <GraduationCap
-                    size={24}
-                  />
-                </span>
+        {/* PENGGUNA */}
 
-                <div>
-                  <strong>
-                    Data Siswa
-                  </strong>
+        <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
 
-                  <small>
-                    {formatNumber(
-                      stats.students,
-                    )}{" "}
-                    data
-                  </small>
-                </div>
-
-                <Activity
-                  size={17}
-                />
-              </a>
-
-              <a
-                href="/admin/pemeriksaan"
-                className="admin-module-card"
-              >
-                <span className="green">
-                  <ClipboardCheck
-                    size={24}
-                  />
-                </span>
-
-                <div>
-                  <strong>
-                    Pemeriksaan
-                  </strong>
-
-                  <small>
-                    {formatNumber(
-                      stats.examinations,
-                    )}{" "}
-                    data
-                  </small>
-                </div>
-
-                <Activity
-                  size={17}
-                />
-              </a>
-
-              <a
-                href="/admin/laporan"
-                className="admin-module-card"
-              >
-                <span className="purple">
-                  <FileText
-                    size={24}
-                  />
-                </span>
-
-                <div>
-                  <strong>
-                    Laporan
-                  </strong>
-
-                  <small>
-                    {formatNumber(
-                      stats.reports,
-                    )}{" "}
-                    data
-                  </small>
-                </div>
-
-                <Activity
-                  size={17}
-                />
-              </a>
-
-              <a
-                href="/admin/mbg"
-                className="admin-module-card"
-              >
-                <span className="orange">
-                  <Soup size={24} />
-                </span>
-
-                <div>
-                  <strong>
-                    MBG
-                  </strong>
-
-                  <small>
-                    {formatNumber(
-                      stats.mbg,
-                    )}{" "}
-                    data
-                  </small>
-                </div>
-
-                <Activity
-                  size={17}
-                />
-              </a>
-
-              <a
-                href="/admin/pengguna"
-                className="admin-module-card"
-              >
-                <span className="cyan">
-                  <Users size={24} />
-                </span>
-
-                <div>
-                  <strong>
-                    Pengguna
-                  </strong>
-
-                  <small>
-                    {formatNumber(
-                      stats.users,
-                    )}{" "}
-                    pengguna
-                  </small>
-                </div>
-
-                <Activity
-                  size={17}
-                />
-              </a>
-            </div>
-          </section>
-
-          {/* ==================================================
-              SYSTEM INFO
-          ================================================== */}
-
-          <section className="admin-system-info">
-            <div>
-              <ShieldCheck
-                size={21}
-              />
-
-              <div>
-                <strong>
-                  Sistem Dashboard
-                  Aktif
-                </strong>
-
-                <span>
-                  Data diperbarui
-                  otomatis saat
-                  penyimpanan berubah.
-                </span>
-              </div>
-            </div>
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-5">
 
             <div>
-              <span>
-                Pembaruan terakhir
+
+              <h2 className="font-bold text-gray-900">
+                Pengguna Sistem
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-500">
+                Data dari halaman Pengguna
+              </p>
+
+            </div>
+
+            <Users
+              size={20}
+              className="text-[#0f766e]"
+            />
+
+          </div>
+
+          <div className="grid grid-cols-3 divide-x divide-gray-100">
+
+            <UserSummary
+              icon={
+                UserRound
+              }
+              label="Admin"
+              value={
+                adminUsers
+              }
+            />
+
+            <UserSummary
+              icon={
+                GraduationCap
+              }
+              label="Guru"
+              value={
+                guruUsers
+              }
+            />
+
+            <UserSummary
+              icon={
+                Utensils
+              }
+              label="MBG"
+              value={
+                mbgUsers
+              }
+            />
+
+          </div>
+
+          <div className="border-t border-gray-100 px-5 py-4">
+
+            <div className="flex items-center justify-between">
+
+              <span className="text-sm text-gray-500">
+                Total akun
               </span>
 
-              <strong>
-                {lastUpdated ||
-                  "Menunggu data"}
-              </strong>
+              <span className="font-bold text-gray-900">
+                {formatNumber(
+                  totalUsers
+                )}
+              </span>
+
             </div>
-          </section>
-        </main>
+
+          </div>
+
+        </div>
+
+        {/* STATUS SISTEM */}
+
+        <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+
+          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-5">
+
+            <div>
+
+              <h2 className="font-bold text-gray-900">
+                Status Sistem
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-500">
+                Ringkasan sumber data dashboard
+              </p>
+
+            </div>
+
+            <ShieldCheck
+              size={20}
+              className="text-[#0f766e]"
+            />
+
+          </div>
+
+          <div className="space-y-4 p-5">
+
+            <SystemStatus
+              label="Data Siswa"
+              value={
+                totalStudents
+              }
+            />
+
+            <SystemStatus
+              label="Pemeriksaan"
+              value={
+                examinations.length
+              }
+            />
+
+            <SystemStatus
+              label="Menu MBG"
+              value={
+                mbgMenus.length
+              }
+            />
+
+            <SystemStatus
+              label="Pengguna"
+              value={
+                totalUsers
+              }
+            />
+
+          </div>
+
+          <div className="border-t border-gray-100 px-5 py-4">
+
+            <div className="flex items-center gap-2 text-xs text-emerald-600">
+
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+
+              Data dashboard aktif
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+    </div>
+  );
+}
+
+/* =========================================================
+   STAT CARD
+========================================================= */
+
+function StatCard({
+  title,
+  value,
+  description,
+  icon: Icon,
+  iconClass,
+}: {
+  title: string;
+  value: string;
+  description: string;
+  icon: ElementType;
+  iconClass: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+
+      <div className="flex items-start justify-between gap-4">
+
+        <div className="min-w-0">
+
+          <p className="text-sm font-medium text-gray-500">
+            {title}
+          </p>
+
+          <p className="mt-2 text-2xl font-bold tracking-tight text-gray-900">
+            {value}
+          </p>
+
+          <p className="mt-1 text-xs text-gray-400">
+            {description}
+          </p>
+
+        </div>
+
+        <div
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconClass}`}
+        >
+          <Icon size={21} />
+        </div>
+
       </div>
+
+    </div>
+  );
+}
+
+/* =========================================================
+   HEALTH MINI CARD
+========================================================= */
+
+function HealthMiniCard({
+  title,
+  value,
+  percentage,
+  icon: Icon,
+  className,
+  bgClass,
+}: {
+  title: string;
+  value: number;
+  percentage: number;
+  icon: ElementType;
+  className: string;
+  bgClass: string;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-100 p-4">
+
+      <div className="flex items-center justify-between">
+
+        <div
+          className={`flex h-9 w-9 items-center justify-center rounded-lg ${bgClass}`}
+        >
+          <Icon
+            size={17}
+            className={className}
+          />
+        </div>
+
+        <span className="text-xs font-bold text-gray-500">
+          {percentage}%
+        </span>
+
+      </div>
+
+      <p className="mt-3 text-sm font-medium text-gray-600">
+        {title}
+      </p>
+
+      <p className="mt-1 text-xl font-bold text-gray-900">
+        {formatNumber(value)}
+      </p>
+
+    </div>
+  );
+}
+
+/* =========================================================
+   HEALTH STATUS
+========================================================= */
+
+function HealthStatus({
+  label,
+  value,
+  percentage,
+  icon: Icon,
+  className,
+  barClass,
+}: {
+  label: string;
+  value: number;
+  percentage: number;
+  icon: ElementType;
+  className: string;
+  barClass: string;
+}) {
+  return (
+    <div>
+
+      <div className="mb-2 flex items-center justify-between">
+
+        <div className="flex items-center gap-2">
+
+          <Icon
+            size={16}
+            className={className}
+          />
+
+          <span className="text-sm font-medium text-gray-700">
+            {label}
+          </span>
+
+        </div>
+
+        <span className="text-sm font-bold text-gray-900">
+          {formatNumber(value)}
+        </span>
+
+      </div>
+
+      <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+
+        <div
+          className={`h-full rounded-full transition-all duration-500 ${barClass}`}
+          style={{
+            width: `${Math.min(
+              percentage,
+              100
+            )}%`,
+          }}
+        />
+
+      </div>
+
+      <p className="mt-1 text-right text-[11px] text-gray-400">
+        {percentage}%
+      </p>
+
+    </div>
+  );
+}
+
+/* =========================================================
+   MODULE CARD
+========================================================= */
+
+function ModuleCard({
+  title,
+  value,
+  label,
+  href,
+  icon: Icon,
+  iconClass,
+}: {
+  title: string;
+  value: number;
+  label: string;
+  href: string;
+  icon: ElementType;
+  iconClass: string;
+}) {
+  return (
+    <a
+      href={href}
+      className="
+        group
+        rounded-2xl
+        border
+        border-gray-200
+        bg-white
+        p-5
+        shadow-sm
+        transition
+        hover:-translate-y-0.5
+        hover:shadow-md
+      "
+    >
+
+      <div className="flex items-center justify-between">
+
+        <div
+          className={`flex h-11 w-11 items-center justify-center rounded-xl ${iconClass}`}
+        >
+          <Icon size={21} />
+        </div>
+
+        <ArrowRight
+          size={17}
+          className="
+            text-gray-300
+            transition
+            group-hover:translate-x-1
+            group-hover:text-[#0f766e]
+          "
+        />
+
+      </div>
+
+      <p className="mt-5 text-sm font-bold text-gray-900">
+        {title}
+      </p>
+
+      <p className="mt-1 text-xl font-bold text-gray-900">
+        {formatNumber(value)}
+      </p>
+
+      <p className="mt-1 text-xs text-gray-400">
+        {label}
+      </p>
+
+    </a>
+  );
+}
+
+/* =========================================================
+   USER SUMMARY
+========================================================= */
+
+function UserSummary({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: ElementType;
+  label: string;
+  value: number;
+}) {
+  return (
+    <div className="px-4 py-5 text-center">
+
+      <Icon
+        size={20}
+        className="mx-auto text-gray-400"
+      />
+
+      <p className="mt-2 text-xl font-bold text-gray-900">
+        {formatNumber(value)}
+      </p>
+
+      <p className="mt-1 text-xs text-gray-500">
+        {label}
+      </p>
+
+    </div>
+  );
+}
+
+/* =========================================================
+   SYSTEM STATUS
+========================================================= */
+
+function SystemStatus({
+  label,
+  value,
+}: {
+  label: string;
+  value: number;
+}) {
+  return (
+    <div className="flex items-center justify-between">
+
+      <div className="flex items-center gap-3">
+
+        <div className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+
+        <span className="text-sm font-medium text-gray-700">
+          {label}
+        </span>
+
+      </div>
+
+      <span className="text-xs font-semibold text-emerald-600">
+        {formatNumber(value)} data
+      </span>
+
+    </div>
+  );
+}
+
+/* =========================================================
+   EMPTY STATE
+========================================================= */
+
+function EmptyState({
+  icon: Icon,
+  title,
+  description,
+}: {
+  icon: ElementType;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="px-6 py-12 text-center">
+
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-gray-50 text-gray-400">
+
+        <Icon size={23} />
+
+      </div>
+
+      <h3 className="mt-4 font-bold text-gray-900">
+        {title}
+      </h3>
+
+      <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-gray-400">
+        {description}
+      </p>
+
     </div>
   );
 }
